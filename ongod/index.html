@@ -1,0 +1,49 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>온갖 · 공유 도감</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f1e8;color:#174039;font:16px/1.6 system-ui;word-break:keep-all}main{display:grid;min-height:100dvh;place-items:center;padding:22px}form{background:white;padding:clamp(22px,6vw,44px);width:min(100%,460px);border-radius:19px;box-shadow:0 14px 55px #25322e10}b{letter-spacing:.14em;font-size:13px}h1{font-size:29px;margin:12px 0 0}p{color:#586b65;margin:6px 0 24px}input,button,a{font:inherit;border-radius:9px;padding:12px;border:1px solid #c5d1ca}input,form button{width:100%;margin-top:8px}button,a{cursor:pointer;background:#16463e;color:white;text-decoration:none}button:disabled{opacity:.6}label,output{font-size:14px}output{display:block;margin-top:12px;color:#914321}nav{display:flex;align-items:center;gap:6px;background:#103931;padding:8px;flex-wrap:wrap}nav>*{padding:6px 10px;font-size:14px;border:1px solid #77918b}nav .sel{background:#f5e7c6;color:#12382f}nav button:last-child{margin-left:auto}article{height:100dvh;display:flex;flex-direction:column}iframe{flex:1;width:100%;border:0}[hidden]{display:none!important}
+</style>
+<main><form><b>ON_GOD　 /　 온갖</b><h1>성경 속 인물 도감</h1><p>공유받은 비밀번호를 입력해 주세요.</p><label>비밀번호<input required type="password" autocorrect="off" autocapitalize="none" spellcheck="false" autocomplete="off"></label><button>도감 열기</button><output aria-live="polite"></output></form></main>
+<article hidden><nav><button class="sel">인물 도감</button><button>수정 전후</button><a download="ONGOD_140.zip">전체 ZIP ↓</a><button>잠그기</button></nav><iframe title="도감"></iframe><iframe hidden title="수정 전후 비교"></iframe></article>
+<script>
+const $=s=>document.querySelector(s),enc=new TextEncoder(),dec=new TextDecoder(),out=$('output'),[one,two,lock]=document.querySelectorAll('nav button'),[first,second]=document.querySelectorAll('iframe');
+const url=b=>URL.createObjectURL(b);
+async function read(name,key){
+const response=await fetch(name,{cache:'no-cache'});if(!response.ok)throw Error('파일을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+const data=new Uint8Array(await response.arrayBuffer());
+return crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12),additionalData:enc.encode(name)},key,data.slice(12))
+}
+async function parts(prefix,count,key,progress){
+let chunks=[],i=0,done=0;
+await Promise.all(Array.from({length:4},async()=>{while(i<count){let j=i++;chunks[j]=await read(prefix+j+'.bin',key);progress(++done,count)}}))
+return new Blob(chunks)
+}
+function choose(compare){first.hidden=compare;second.hidden=!compare;one.classList.toggle('sel',!compare);two.classList.toggle('sel',compare)}
+one.onclick=()=>choose(false);lock.onclick=()=>location.reload();
+window.addEventListener('pagehide',()=>{if(!$('article').hidden){$('article').hidden=true;first.srcdoc=second.srcdoc=''}})
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+$('form').onsubmit=async e=>{
+e.preventDefault();$('form button').disabled=true;out.textContent='비밀번호 확인 중…';
+let ok=false;
+try{
+const raw=await crypto.subtle.importKey('raw',enc.encode($('input').value.trim().toUpperCase()),'PBKDF2',false,['deriveKey']);
+$('input').value='';
+const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:Uint8Array.from(atob('1fQ/ZQnMkQuuvCdS5XKnlQ=='),c=>c.charCodeAt(0)),iterations:600000,hash:'SHA-256'},raw,{name:'AES-GCM',length:256},false,['decrypt']);
+const info=JSON.parse(dec.decode(await read('start.bin',key)));ok=true;
+out.textContent='도감 불러오는 중 · 41 MB';
+const zip=await parts('p',info.n,key,(n,total)=>out.textContent='도감 불러오는 중 · '+Math.round(n/total*100)+'%');
+const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await zip.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
+if(hash!==info.digest)throw Error('파일 확인 실패');
+$('nav a').href=url(zip.slice(0,zip.size,'application/zip'));
+let images={};
+await Promise.all(Object.entries(info.images).map(async([id,[pos,len]])=>{
+const bytes=await new Response(zip.slice(pos,pos+len).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+images[id]=url(new Blob([bytes],{type:'image/png'}))
+}));
+first.srcdoc=info.html.replace(/"src":"PNG\/[^"]*\/(\d{3})_[^"]*"/g,(_,id)=>'"src":"'+images[id]+'"');
+two.onclick=async()=>{if(!second.srcdoc){two.disabled=true;two.textContent='불러오는 중…';try{
+const c=await parts('c',info.c,key,()=>{});second.srcdoc=await new Response(c.stream().pipeThrough(new DecompressionStream('deflate'))).text()
+}catch{alert('비교본을 불러올 수 없어요. 다시 시도해 주세요.');return}finally{two.disabled=false;two.textContent='수정 전후'}}choose(true)};
+$('main').hidden=true;$('article').hidden=false
+}catch(err){out.textContent=!ok&&err.name==='OperationError'?'비밀번호를 확인해 주세요.':'불러오지 못했어요. 최신 브라우저와 연결 상태를 확인해 주세요.';$('form button').disabled=false}
+}
+</script></html>
